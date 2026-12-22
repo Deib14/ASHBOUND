@@ -58,7 +58,7 @@ var moving_actors: Dictionary = {}
 var hero_strike = 0.0
 var damage_texts: Array = []
 const World3DView = preload("res://scripts/world_3d.gd")
-var scene_view: Node2D
+var scene_view: World3DView
 var pad_dir = Vector2.ZERO
 var hud_areas: Array = []
 var minimap: ImageTexture
