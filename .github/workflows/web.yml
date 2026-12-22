@@ -30,7 +30,9 @@ jobs:
           set -o pipefail
           godot --headless --editor --path . --import 2>&1 | tee /tmp/import.log
           godot --headless --path . --quit-after 120 2>&1 | tee /tmp/smoke.log
-          if grep -E 'SCRIPT ERROR|Parse Error|ERROR: Failed to load script' /tmp/import.log /tmp/smoke.log; then exit 1; fi
+          godot --headless --path . --script tests/visual_smoke.gd 2>&1 | tee /tmp/visual.log
+          grep -q VISUAL_SMOKE_OK /tmp/visual.log
+          if grep -E 'SCRIPT ERROR|Parse Error|ERROR: Failed to load script' /tmp/import.log /tmp/smoke.log /tmp/visual.log; then exit 1; fi
       - name: Export web
         run: |
           mkdir -p build/web

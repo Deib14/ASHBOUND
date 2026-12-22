@@ -12,3 +12,6 @@ Open project.godot in Godot 4.3+. Original procedural pixel tiles are constructe
 
 ## Deployment
 Settings > Pages > Source: GitHub Actions. Run the Godot Web workflow under Actions. The workflow imports the project, runs a short engine launch and exports a single-threaded Web build. No hosting service credentials are needed. Runtime acceptance and mobile testing are pending until the workflow succeeds.
+
+## v0.4.0 — Illustrated frontier
+Original pixel-aligned actor sheets (16 characters/creatures, four direction rows, idle/walk/strike frames), 48 terrain variants, ten scenery textures, 13 skill/UI icons, timber village houses, depth-sorted props, damage numbers, torch glow, and bronze HUD. Sprite direction is basic mirrored/rear artwork; dedicated hand-animated attacks and production art review remain pending. All assets are editable SVGs imported by Godot. Browser CI verifies import and initial launch; the added smoke scene exercises actual play states.

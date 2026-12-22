@@ -1,0 +1,3 @@
+# Original game art
+Pixel-aligned SVG sheets imported as textures by Godot with nearest filtering. No external art or copied Inotia assets.
+Actors: Vanguard, Nightblade, Arcanist, Warden, Templar, Hexbinder, Kael, Lysa, Mira, Orrin, wolf, bandit, wraith, sentinel, boss, shrine; four direction rows per actor (down, left, right, up), four columns (idle, walk 1, walk 2, strike), each 40×48. Icons: attack, area, guard, burst, dash, heal, hp, mp, inventory, skills, stance, pause, interact. Terrain: 16 32×32 cells, four surface types × four variants. Environment props are separate transparent assets.

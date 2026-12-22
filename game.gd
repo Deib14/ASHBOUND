@@ -35,6 +35,28 @@ var dialog = ""
 var stance = 0
 var effects: Array = []
 var rng = RandomNumberGenerator.new()
+const ACTOR_NAMES = ["Vanguard","Nightblade","Arcanist","Warden","Templar","Hexbinder","Kael","Lysa","Mira","Orrin","wolf","bandit","wraith","sentinel","boss","shrine"]
+const ACTOR_ATLAS = preload("res://art/actors.svg")
+const ICON_ATLAS = preload("res://art/icons.svg")
+const ICON_NAMES = ["attack","area","guard","burst","dash","heal","hp","mp","inventory","skills","stance","pause","interact"]
+const PROPS = {
+	"tree": preload("res://art/tree.svg"),
+	"tree_gold": preload("res://art/tree_gold.svg"),
+	"house": preload("res://art/house.svg"),
+	"house_blue": preload("res://art/house_blue.svg"),
+	"pillar": preload("res://art/pillar.svg"),
+	"rock": preload("res://art/rock.svg"),
+	"torch": preload("res://art/torch.svg"),
+	"crate": preload("res://art/crate.svg"),
+	"well": preload("res://art/well.svg"),
+	"flowers": preload("res://art/flowers.svg")
+}
+const TERRAIN = [preload("res://art/terrain_village.svg"),preload("res://art/terrain_forest.svg"),preload("res://art/terrain_crypt.svg")]
+var last_positions: Dictionary = {}
+var directions: Dictionary = {}
+var moving_actors: Dictionary = {}
+var hero_strike = 0.0
+var damage_texts: Array = []
 
 func _ready() -> void:
 	data = JSON.parse_string(FileAccess.get_file_as_string("res://data/content.json"))
@@ -115,31 +137,55 @@ func open_cell(p: Vector2) -> bool:
 	return grid.is_in_boundsv(c) and not blocks.has(c)
 
 func make_tiles(region: int) -> void:
-	var img = Image.create(128,32,false,Image.FORMAT_RGBA8)
-	var local = RandomNumberGenerator.new()
-	local.seed = 905+region
-	var colors = [Color("#3e5844"),Color("#87734f"),Color("#414b5b"),Color("#24333a")]
-	if region == 2:
-		colors[0] = Color("#303746")
-		colors[1] = Color("#50505b")
-	for t in range(4):
-		for y in range(32):
-			for x in range(32):
-				var c = colors[t].lightened(local.randf_range(-0.08,0.10))
-				if t == 2 or region == 2:
-					if y%16 == 0 or (x+(y/16)*8)%16 == 0:
-						c = c.darkened(0.22)
-				img.set_pixel(t*32+x,y,c)
 	var atlas = TileSetAtlasSource.new()
-	atlas.texture = ImageTexture.create_from_image(img)
+	atlas.texture = TERRAIN[region]
 	atlas.texture_region_size = Vector2i(32,32)
-	for i in range(4):
+	for i in range(16):
 		atlas.create_tile(Vector2i(i,0))
 	var ts = TileSet.new()
 	ts.tile_size = Vector2i(32,32)
 	ts.add_source(atlas,0)
 	tiles.clear()
 	tiles.tile_set = ts
+
+func add_prop(p: Vector2, kind: String, solid: bool = false) -> void:
+	decor.append([p,kind])
+	if solid:
+		var c = cell(p)
+		if grid.is_in_boundsv(c):
+			blocks[c] = true
+			grid.set_point_solid(c)
+
+func house_at(x: int,y: int,blue: bool) -> void:
+	var p = pos(x,y)
+	decor.append([p,"house_blue" if blue else "house"])
+	for yy in range(y-1,y+1):
+		for xx in range(x-1,x+2):
+			var c = Vector2i(xx,yy)
+			if grid.is_in_boundsv(c):
+				blocks[c] = true
+				grid.set_point_solid(c)
+
+func place_landmarks(region: int) -> void:
+	if region==0:
+		for h in [[6,6,false],[17,5,true],[25,7,false],[29,17,true],[5,18,true],[16,20,false]]:
+			house_at(h[0],h[1],h[2])
+		add_prop(pos(20,10),"well",true)
+		for c in [[5,7],[18,6],[24,8],[28,18],[6,19]]:
+			add_prop(pos(c[0],c[1]),"crate")
+		for c in [[8,10],[15,12],[23,10],[30,12]]:
+			add_prop(pos(c[0],c[1]),"torch")
+	elif region==1:
+		for c in [[6,12],[15,10],[23,12],[32,10],[39,12]]:
+			add_prop(pos(c[0],c[1]),"rock")
+		for c in [[5,10],[18,12],[28,10],[40,12]]:
+			add_prop(pos(c[0],c[1]),"flowers")
+	else:
+		for x in [5,12,19,26,33]:
+			for y in [9,13]:
+				add_prop(pos(x,y),"torch")
+		for c in [[8,8],[15,15],[24,7],[29,16]]:
+			add_prop(pos(c[0],c[1]),"pillar",true)
 
 func load_zone(region: int, spawn: Vector2) -> void:
 	state.region = region
@@ -154,6 +200,10 @@ func load_zone(region: int, spawn: Vector2) -> void:
 	blocks.clear()
 	decor.clear()
 	effects.clear()
+	damage_texts.clear()
+	last_positions.clear()
+	directions.clear()
+	moving_actors.clear()
 	make_tiles(region)
 	var sz = Vector2i(int(zone["size"][0]),int(zone["size"][1]))
 	grid.region = Rect2i(Vector2i.ZERO,sz)
@@ -186,10 +236,11 @@ func load_zone(region: int, spawn: Vector2) -> void:
 				blocks[c] = true
 				grid.set_point_solid(c)
 				t = 2 if region==2 else 0
-				decor.append([p, "pillar" if region==2 else "tree"])
+				decor.append([p, "pillar" if region==2 else ("tree_gold" if local.randf()<0.24 else "tree")])
 			elif not road and local.randf()<0.18:
-				decor.append([p,"grass" if region!=2 else "bones"])
-			tiles.set_cell(c,0,Vector2i(t,0))
+				decor.append([p,("flowers" if local.randf()<0.35 else "grass") if region!=2 else "bones"])
+			tiles.set_cell(c,0,Vector2i(t*4+local.randi_range(0,3),0))
+	place_landmarks(region)
 	for i in range(zone.enemies.size()):
 		var e = zone.enemies[i]
 		var id = "%d:%d" % [region,i]
@@ -256,6 +307,7 @@ func hit() -> void:
 	if i<0:
 		return
 	attack_cd = 0.5
+	hero_strike = 0.24
 	damage(i,power()+rng.randi_range(-2,4))
 	effects.append([foes[i].p,35.0,0.35,Color.WHEAT])
 
@@ -280,6 +332,7 @@ func damage(i: int,amount: float) -> void:
 	if a.hp<=0:
 		return
 	a.hp = maxf(0,a.hp-int(amount))
+	damage_texts.append([a.p, str(int(amount)), 0.8, Color.WHEAT])
 	effects.append([a.p,20.0,0.3,Color.SALMON])
 	if a.hp>0:
 		return
@@ -316,6 +369,7 @@ func cast(i: int) -> void:
 			tell("No enemy in range")
 			return
 	state.mp -= s[1]
+	hero_strike = 0.28
 	cooldown[i] = s[2]
 	var rank = float(state.ranks[i])
 	match s[3]:
@@ -353,11 +407,17 @@ func hurt(amount: float) -> void:
 	if guard>0:
 		d *= 0.35
 	state.hp = maxf(0,state.hp-maxi(1,int(d)))
+	damage_texts.append([hero,"-"+str(maxi(1,int(d))),0.8,Color.SALMON])
 	if state.hp<=0:
 		mode = "death"
 
 func _physics_process(dt: float) -> void:
 	elapsed += dt
+	hero_strike = maxf(0,hero_strike-dt)
+	for i in range(damage_texts.size()-1,-1,-1):
+		damage_texts[i][2] -= dt
+		if damage_texts[i][2]<=0:
+			damage_texts.remove_at(i)
 	notice_time -= dt
 	for i in range(effects.size()-1,-1,-1):
 		effects[i][2] -= dt
@@ -439,6 +499,11 @@ func _physics_process(dt: float) -> void:
 			if auto_save>25:
 				save_game()
 		camera_update()
+		track_actor("hero",hero)
+		for a in foes:
+			track_actor(a.id,a.p)
+		for a in allies:
+			track_actor(a.name,a.p)
 	queue_redraw()
 
 func interact() -> void:
@@ -580,45 +645,96 @@ func text_at(p: Vector2,s: String,size: int=15,c: Color=Color.WHITE) -> void:
 
 func button(x: float,y: float,w: float,h: float,label: String,action: String) -> void:
 	var r = Rect2(x,y,w,h)
-	draw_rect(r,Color("#263e4b"))
-	draw_rect(r,GOLD,false,1)
-	text_at(Vector2(x+9,y+h/2+5),label,14,GOLD)
+	draw_rect(r,Color("#302c2a"))
+	draw_rect(Rect2(x+2,y+2,w-4,h-4),Color("#25343a"))
+	draw_rect(Rect2(x+3,y+3,w-6,3),Color("#53605c"))
+	draw_rect(r,Color("#977e53"),false,1)
+	draw_rect(Rect2(x+3,y+3,w-6,h-6),Color("#665941"),false,1)
+	var icon_name = action
+	if action.begins_with("skill:") and not state.is_empty():
+		icon_name = cls().skills[int(action.get_slice(":",1))][3]
+	elif action=="heal":
+		icon_name = "hp"
+	elif action=="mana":
+		icon_name = "mp"
+	var idx = ICON_NAMES.find(icon_name)
+	var left = x+9
+	if idx>=0 and h>=36:
+		draw_texture_rect_region(ICON_ATLAS,Rect2(x+5,y+9,24,24),Rect2(idx*32,0,32,32))
+		left = x+33
+	var font_size = 13 if idx>=0 else 14
+	var font = ThemeDB.fallback_font
+	while font_size>9 and font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x>w-(left-x)-5:
+		font_size -= 1
+	text_at(Vector2(left,y+h/2+5),label,font_size,GOLD)
 	buttons.append([r,action])
 
 func bar(p: Vector2,w: float,h: float,v: float,m: float,c: Color) -> void:
-	box(p.x,p.y,w,h,Color("#18212b"))
-	box(p.x,p.y,w*clampf(v/maxf(1,m),0,1),h,c)
+	box(p.x-1,p.y-1,w+2,h+2,Color("#a58b58"))
+	box(p.x,p.y,w,h,Color("#171d25"))
+	var fill = w*clampf(v/maxf(1,m),0,1)
+	box(p.x,p.y,fill,h,c.darkened(0.23))
+	box(p.x,p.y+1,fill,h*0.44,c.lightened(0.15))
 
-func tree(p: Vector2) -> void:
-	draw_rect(Rect2(p.x-14,p.y-5,28,9),Color("#25372c"))
-	box(p.x-4,p.y-25,8,25,Color("#77573c"))
-	for i in range(4):
-		var y = p.y-38-i*5
-		box(p.x-20+i*3,y,40-i*6,15,Color("#254435").lightened(i*0.04))
-		box(p.x-15+i*3,y+2,27-i*5,7,Color("#54754a").lightened(i*0.045))
+func track_actor(id: String,p: Vector2) -> void:
+	var previous: Vector2 = last_positions.get(id,p)
+	var d = p-previous
+	moving_actors[id] = d.length()>0.2
+	if d.length()>0.2:
+		if absf(d.x)>absf(d.y):
+			directions[id] = 1 if d.x<0 else 2
+		else:
+			directions[id] = 3 if d.y<0 else 0
+	last_positions[id] = p
 
-func sprite(p: Vector2,c: Color,is_boss: bool=false) -> void:
-	var s = 1.5 if is_boss else 1.0
-	var x = p.x
-	var y = p.y
-	box(x-13*s,y-3,26*s,6,Color("#20252b"))
-	box(x-9*s,y-10*s,7*s,10*s,Color("#33343c"))
-	box(x+2*s,y-10*s,7*s,10*s,Color("#33343c"))
-	box(x-14*s,y-30*s,28*s,22*s,Color("#1e2530"))
-	box(x-10*s,y-28*s,20*s,17*s,c)
-	box(x-6*s,y-27*s,12*s,6*s,c.lightened(0.35))
-	box(x-9*s,y-43*s,18*s,15*s,Color("#222633"))
-	box(x-7*s,y-41*s,14*s,12*s,Color("#d7b18e"))
-	box(x-9*s,y-44*s,18*s,6*s,c.darkened(0.35))
-	box(x-5*s,y-35*s,3*s,2*s,Color("#20232c"))
-	box(x+3*s,y-35*s,3*s,2*s,Color("#20232c"))
-	box(x+13*s,y-32*s,3*s,24*s,Color("#cbd1d3"))
-	box(x+9*s,y-15*s,11*s,3*s,GOLD)
+func sprite(p: Vector2,name_text: String,is_boss: bool=false,id: String="") -> void:
+	var idx = ACTOR_NAMES.find(name_text)
+	if idx<0:
+		idx = ACTOR_NAMES.find("shrine")
+	var direction = int(directions.get(id,0))
+	var frame = 0
+	if moving_actors.get(id,false):
+		frame = 1+int(elapsed*8)%2
+	if id=="hero" and hero_strike>0:
+		frame = 3
+	var s = 1.65 if is_boss else 1.15
+	var dst = Rect2(p.x-20*s,p.y-43*s,40*s,48*s)
+	draw_texture_rect_region(ACTOR_ATLAS,dst,Rect2(frame*40,(idx*4+direction)*48,40,48))
+
+func prop(p: Vector2,kind: String) -> void:
+	if PROPS.has(kind):
+		var tex: Texture2D = PROPS[kind]
+		var sz = tex.get_size()
+		draw_texture(tex,p-Vector2(sz.x/2,sz.y-5))
+	elif kind=="grass":
+		for i in range(4):
+			box(p.x-6+i*4,p.y-4-i%2*3,2,5,Color("#71925b"))
+	elif kind=="bones":
+		box(p.x-5,p.y-1,12,3,Color("#b4b09e"))
+		box(p.x-7,p.y-3,4,7,Color("#a29f90"))
+		box(p.x+6,p.y-3,4,7,Color("#a29f90"))
+
+func panel_frame(r: Rect2) -> void:
+	draw_rect(r,Color("#151e25"))
+	draw_rect(r,Color("#aa8b59"),false,2)
+	draw_rect(r.grow(-4),Color("#67583e"),false,1)
+	for x in [r.position.x+4,r.end.x-9]:
+		for y in [r.position.y+4,r.end.y-9]:
+			box(x,y,5,5,Color("#c6a36a"))
+
+func torch_glow(p: Vector2) -> void:
+	for i in range(5,0,-1):
+		draw_circle(p-Vector2(0,33),float(i)*10,Color(1.0,0.60,0.20,0.035))
 
 func _draw() -> void:
 	buttons.clear()
 	if mode in ["title","class"]:
 		box(0,0,W,H,INK)
+		for i in range(15):
+			var px = 480+i*39
+			var py = 410+(i%3)*39
+			prop(Vector2(px,py),"tree_gold" if i%4==0 else "tree")
+		panel_frame(Rect2(40,42,880,515))
 		text_at(Vector2(65,95),"ASHBOUND",58,GOLD)
 		text_at(Vector2(69,135),"THE HOLLOW OATH   /   GODOT PLAYTEST",20,Color("#aabfc9"))
 		if mode=="title":
@@ -628,35 +744,27 @@ func _draw() -> void:
 			if FileAccess.file_exists(SAVE):
 				button(70,370,260,52,"CONTINUE","continue")
 			for i in range(3):
-				sprite(Vector2(635+i*70,320),Color(data.classes[i].color),true)
-			text_at(Vector2(69,555),"v0.3.0-test  •  Original procedural pixel art",14,GOLD)
+				sprite(Vector2(635+i*70,320),data.classes[i].name,true)
+			text_at(Vector2(69,555),"v0.4.0  •  The illustrated frontier",14,GOLD)
 		else:
 			for i in range(6):
 				var d = data.classes[i]
 				var x = 70+(i%3)*275
 				var y = 175+int(i/3)*150
 				button(x,y,250,125,d.name+"   HP "+str(d.hp),"class:"+str(i))
-				sprite(Vector2(x+30,y+105),Color(d.color))
+				sprite(Vector2(x+30,y+105),d.name)
 				text_at(Vector2(x+65,y+94),"MP "+str(d.mp)+"   ATK "+str(d.atk),14)
 			button(70,505,150,42,"BACK","title")
 		return
 	if state.is_empty():
 		return
+	# Depth-sort large scenery together with actors so walking behind roofs works.
 	for item in decor:
 		var p = item[0]-cam
-		if p.x < -45 or p.x > W+45 or p.y < -45 or p.y > 525:
+		if p.x < -100 or p.x > W+100 or p.y < -100 or p.y > 560:
 			continue
-		match item[1]:
-			"tree": tree(p)
-			"pillar":
-				box(p.x-12,p.y-28,24,29,Color("#272e3a"))
-				box(p.x-8,p.y-28,16,25,Color("#72737d"))
-				box(p.x-6,p.y-27,3,24,Color("#a3a0a1"))
-			"grass":
-				box(p.x-4,p.y-5,2,5,Color("#76916a"))
-				box(p.x,p.y-8,2,8,Color("#607f51"))
-			"bones":
-				box(p.x-4,p.y,10,3,Color("#aaa89a"))
+		if item[1] in ["grass","bones","flowers"]:
+			prop(p,item[1])
 	for p in zone.portals:
 		var v = pos(p[0],p[1])-cam
 		draw_arc(v,15,0,TAU,20,GOLD,2)
@@ -667,33 +775,57 @@ func _draw() -> void:
 			if a.warn>0:
 				draw_circle(a.p-cam,112,Color(1,0.2,0.2,0.22))
 				draw_arc(a.p-cam,112,0,TAU,40,Color.SALMON,3)
-			drawables.append([a.p,Color(data.enemies[a.kind].color),data.enemies[a.kind].name,a.hp,a.max,a.kind=="boss"])
+			drawables.append([a.p,a.kind,data.enemies[a.kind].name,a.hp,a.max,a.kind=="boss",a.id,false])
 	for a in allies:
 		if a.hp>0:
-			drawables.append([a.p,Color("#80b9aa") if a.name=="Lysa" else Color("#a88d66"),a.name,a.hp,a.max,false])
+			drawables.append([a.p,a.name,a.name,a.hp,a.max,false,a.name,false])
 	for n in npcs:
-		drawables.append([n.p,Color("#bfb1d6"),n.name,1,1,false])
-	drawables.append([hero,Color(cls().color),"",state.hp,max_hp(),false])
+		drawables.append([n.p,n.name if n.role!="shrine" else "shrine",n.name,1,1,false,n.name,false])
+	drawables.append([hero,cls().name,"",state.hp,max_hp(),false,"hero",false])
+	for item in decor:
+		if not item[1] in ["grass","bones","flowers"]:
+			drawables.append([item[0],item[1],"",0,1,false,"",true])
 	drawables.sort_custom(func(a,b): return a[0].y<b[0].y)
 	draw_arc(hero-cam,16,0,TAU,24,Color.SPRING_GREEN,2)
 	for a in drawables:
 		var p = a[0]-cam
-		sprite(p,a[1],a[5])
+		if p.x < -100 or p.x > W+100 or p.y < -100 or p.y > 560:
+			continue
+		if a[7]:
+			prop(p,a[1])
+			continue
+		sprite(p,a[1],a[5],a[6])
 		if a[2]!="":
 			var off = 66 if a[5] else 48
 			text_at(p+Vector2(-36,-off-8),a[2],12,GOLD)
 			bar(p+Vector2(-20,-off),40,4,a[3],a[4],Color("#cc6d65"))
+	if state.region==2:
+		box(0,64,W,416,Color(0.04,0.02,0.12,0.13))
+		for item in decor:
+			if item[1]=="torch":
+				torch_glow(item[0]-cam)
 	for f in effects:
-		draw_arc(f[0]-cam,f[1]*(1.0-f[2]*1.2),0,TAU,40,f[3],2)
-	box(0,0,W,64,Color(0.05,0.09,0.13,0.94))
+		var p = f[0]-cam
+		var r = f[1]*(1.0-f[2]*1.2)
+		draw_arc(p,r,elapsed*4,elapsed*4+TAU*0.8,32,f[3],3)
+		draw_arc(p,r*0.78,0,TAU,32,Color(f[3],0.38),1)
+		for i in range(8):
+			var q = p+Vector2.from_angle(i*TAU/8+elapsed*2)*r
+			box(q.x-1,q.y-1,3,3,f[3])
+	for d in damage_texts:
+		var p = d[0]-cam-Vector2(10,45+(0.8-d[2])*45)
+		text_at(p+Vector2(1,1),d[1],17,Color.BLACK)
+		text_at(p,d[1],17,d[3])
+	panel_frame(Rect2(0,0,W,64))
 	text_at(Vector2(14,24),zone.name,20,GOLD)
 	text_at(Vector2(14,48),data.quests[int(state.quest)],15)
 	if state.quest==1:
 		text_at(Vector2(785,48),"%d / 5" % state.kills,16,GOLD)
-	box(0,480,W,120,INK)
-	text_at(Vector2(12,501),"%s LV %d • %d gold" % [cls().name,state.level,state.gold],15,GOLD)
-	bar(Vector2(12,510),210,12,state.hp,max_hp(),Color("#b75351"))
-	bar(Vector2(12,528),210,12,state.mp,max_mp(),Color("#4f92bd"))
+	panel_frame(Rect2(0,480,W,120))
+	draw_texture_rect_region(ACTOR_ATLAS,Rect2(12,491,46,55),Rect2(0,ACTOR_NAMES.find(cls().name)*4*48,40,48))
+	text_at(Vector2(65,501),"%s LV %d • %d gold" % [cls().name,state.level,state.gold],15,GOLD)
+	bar(Vector2(65,510),157,12,state.hp,max_hp(),Color("#b75351"))
+	bar(Vector2(65,528),157,12,state.mp,max_mp(),Color("#4f92bd"))
 	text_at(Vector2(12,557),"HP %d/%d   MP %d/%d" % [state.hp,max_hp(),state.mp,max_mp()],12)
 	text_at(Vector2(12,582),"Party: "+", ".join(state.party),12,GOLD)
 	button(234,492,110,42,"Attack [Space]","attack")
@@ -717,8 +849,7 @@ func _draw() -> void:
 func draw_overlay() -> void:
 	buttons.clear()
 	box(0,0,W,H,Color(0.02,0.04,0.07,0.82))
-	box(150,70,660,460,INK)
-	draw_rect(Rect2(150,70,660,460),GOLD,false,2)
+	panel_frame(Rect2(150,70,660,460))
 	text_at(Vector2(175,109),mode.capitalize(),28,GOLD)
 	match mode:
 		"dialog":
