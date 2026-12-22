@@ -57,6 +57,12 @@ var directions: Dictionary = {}
 var moving_actors: Dictionary = {}
 var hero_strike = 0.0
 var damage_texts: Array = []
+const World3DView = preload("res://scripts/world_3d.gd")
+var scene_view: Node2D
+var pad_dir = Vector2.ZERO
+var hud_areas: Array = []
+var minimap: ImageTexture
+var minimap_size = Vector2i.ZERO
 
 func _ready() -> void:
 	data = JSON.parse_string(FileAccess.get_file_as_string("res://data/content.json"))
@@ -72,7 +78,29 @@ func _ready() -> void:
 			var e = InputEventKey.new()
 			e.physical_keycode = a[k]
 			InputMap.action_add_event(a[0],e)
+	scene_view = World3DView.new()
+	add_child(scene_view)
+	title_preview()
 	queue_redraw()
+
+func title_preview() -> void:
+	make_tiles(0)
+	var sz = Vector2i(36,23)
+	var props: Array = []
+	for y in range(sz.y):
+		for x in range(sz.x):
+			var road = absi(y-11)<=1 or absi(x-18)<=1
+			tiles.set_cell(Vector2i(x,y),0,Vector2i((4 if road else 0)+(x+y)%4,0))
+	for h in [[18,7,"house"],[24,8,"house_blue"],[29,13,"house"],[15,16,"house_blue"]]:
+		props.append([pos(h[0],h[1]),h[2]])
+	for x in range(2,35,2):
+		props.append([pos(x,2),"tree_gold" if x%4==0 else "tree"])
+		props.append([pos(x,21),"tree"])
+	for t in [[19,13,"well"],[22,10,"torch"],[27,11,"crate"],[15,9,"tree_gold"],[32,9,"tree"],[31,17,"tree_gold"],[14,5,"tree"]]:
+		props.append([pos(t[0],t[1]),t[2]])
+	tiles.hide()
+	scene_view.build(0,tiles,sz,props)
+	scene_view.sync([["preview1","Vanguard",pos(21,11),0,0,false],["preview2","Warden",pos(22,12),0,0,false],["preview3","Arcanist",pos(20,12),0,0,false]],Vector2(135,0),0.0)
 
 func cls() -> Dictionary:
 	return data.classes[int(state.klass)]
@@ -253,14 +281,53 @@ func load_zone(region: int, spawn: Vector2) -> void:
 			npcs.append({"name":n[0],"role":n[1],"p":pos(n[2],n[3])})
 	for i in range(state.party.size()):
 		allies.append({"name":state.party[i],"p":hero+Vector2(-32,32*i-16),"hp":115.0,"max":115.0,"cd":0.0})
-	tiles.show()
+	tiles.hide()
+	scene_view.build(region,tiles,sz,decor)
+	make_minimap(sz)
 	tell(zone.name)
 	camera_update()
+	sync_world(0.0)
 
 func camera_update() -> void:
 	var sz = Vector2(zone["size"][0],zone["size"][1])*CELL
-	cam = Vector2(clampf(hero.x-W/2,0,maxf(0,sz.x-W)),clampf(hero.y-240,0,maxf(0,sz.y-480)))
-	tiles.position = -cam
+	cam = Vector2(clampf(hero.x-W/2,-64,maxf(-64,sz.x-W+64)),clampf(hero.y-300/World3DView.SLOPE,-80,maxf(-80,sz.y-H/World3DView.SLOPE+100)))
+	scene_view.set_camera(cam)
+
+func screen_point(p: Vector2) -> Vector2:
+	return scene_view.project(p,cam)
+
+func actor_frame(id: String) -> int:
+	if id=="hero" and hero_strike>0:
+		return 3
+	if moving_actors.get(id,false):
+		return 1+int(elapsed*8)%2
+	return 0
+
+func sync_world(dt: float) -> void:
+	var entries = [["hero",cls().name,hero,int(directions.get("hero",0)),actor_frame("hero"),false]]
+	for a in foes:
+		if a.hp>0:
+			entries.append([a.id,a.kind,a.p,int(directions.get(a.id,0)),actor_frame(a.id),a.kind=="boss"])
+	for a in allies:
+		if a.hp>0:
+			entries.append([a.name,a.name,a.p,int(directions.get(a.name,0)),actor_frame(a.name),false])
+	for n in npcs:
+		entries.append([n.name,n.name if n.role!="shrine" else "shrine",n.p,0,0,false])
+	scene_view.sync(entries,cam,dt)
+
+func make_minimap(sz: Vector2i) -> void:
+	minimap_size = sz
+	var img = Image.create(sz.x,sz.y,false,Image.FORMAT_RGBA8)
+	for y in range(sz.y):
+		for x in range(sz.x):
+			var c = Vector2i(x,y)
+			var color = Color("#586e66") if state.region!=2 else Color("#606879")
+			if blocks.has(c):
+				color = Color("#283b3b") if state.region!=2 else Color("#303844")
+			elif tiles.get_cell_atlas_coords(c).x/4>=1:
+				color = Color("#9b885d") if state.region!=2 else Color("#8a8390")
+			img.set_pixel(x,y,color)
+	minimap = ImageTexture.create_from_image(img)
 
 func step(p: Vector2,direction: Vector2,speed: float,dt: float) -> Vector2:
 	var d = direction.normalized()*speed*dt
@@ -430,7 +497,7 @@ func _physics_process(dt: float) -> void:
 		for i in range(3):
 			cooldown[i] = maxf(0,cooldown[i]-dt)
 		state.mp = minf(max_mp(),state.mp+dt*3.8)
-		var d = Input.get_vector("left","right","up","down")
+		var d = Input.get_vector("left","right","up","down")+pad_dir
 		if d.length()>0.1:
 			walking = false
 			hero = step(hero,d,cls().speed,dt)
@@ -504,6 +571,7 @@ func _physics_process(dt: float) -> void:
 			track_actor(a.id,a.p)
 		for a in allies:
 			track_actor(a.name,a.p)
+		sync_world(dt)
 	queue_redraw()
 
 func interact() -> void:
@@ -556,26 +624,49 @@ func interact() -> void:
 	save_game()
 
 func _unhandled_input(e: InputEvent) -> void:
-	if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and e.pressed:
+	if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
+		if not e.pressed:
+			pad_dir = Vector2.ZERO
+			return
 		for b in buttons:
 			if b[0].has_point(e.position):
 				act(b[1])
 				return
-		if mode=="play" and e.position.y<480:
-			var p = e.position+cam
-			var foe = nearest(p,30)
+		for r in hud_areas:
+			if r.has_point(e.position):
+				return
+		if mode=="play":
+			var p = scene_view.unproject(e.position,cam)
+			var foe = -1
+			var best = 35.0
+			for i in range(foes.size()):
+				if foes[i].hp>0:
+					var d = e.position.distance_to(screen_point(foes[i].p)-Vector2(0,24))
+					if d<best:
+						best = d
+						foe = i
 			if foe>=0:
 				target = foe
 				goal = foes[foe].p
 			else:
 				goal = p
+				for n in npcs:
+					if e.position.distance_to(screen_point(n.p)-Vector2(0,20))<26:
+						if hero.distance_to(n.p)<95:
+							interact()
+							return
+						goal = n.p
+						break
 			walking = open_cell(goal)
 	elif e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode==KEY_ESCAPE:
+			pad_dir = Vector2.ZERO
 			if mode=="play":
 				mode = "pause"
 			elif not mode in ["title","class","death"]:
 				mode = "play"
+			elif mode=="class":
+				mode = "title"
 			return
 		if mode!="play":
 			return
@@ -588,10 +679,16 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_R: potion(true)
 			KEY_I: mode = "inventory"
 			KEY_K: mode = "skills"
+			KEY_J: mode = "journal"
 			KEY_T: stance = (stance+1)%3
 			KEY_F5: save_game()
 
 func act(action: String) -> void:
+	if action.begins_with("move:"):
+		pad_dir = [Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN][int(action.get_slice(":",1))]
+		walking = false
+		return
+	pad_dir = Vector2.ZERO
 	if action.begins_with("class:"):
 		new_game(int(action.get_slice(":",1)))
 	elif action.begins_with("skill:"):
@@ -613,15 +710,17 @@ func act(action: String) -> void:
 			"continue": resume_game()
 			"play": mode = "play"
 			"title":
-				save_game()
+				if mode=="pause":
+					save_game()
 				mode = "title"
-				tiles.hide()
+				title_preview()
 			"attack": hit()
 			"heal": potion(false)
 			"mana": potion(true)
 			"interact": interact()
 			"inventory": mode = "inventory"
 			"skills": mode = "skills"
+			"journal": mode = "journal"
 			"stance": stance = (stance+1)%3
 			"pause": mode = "pause"
 			"buy":
@@ -726,86 +825,225 @@ func torch_glow(p: Vector2) -> void:
 	for i in range(5,0,-1):
 		draw_circle(p-Vector2(0,33),float(i)*10,Color(1.0,0.60,0.20,0.035))
 
+func centered(p: Vector2,s: String,size: int=15,c: Color=Color.WHITE) -> void:
+	var width = ThemeDB.fallback_font.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
+	text_at(p-Vector2(width/2,0),s,size,c)
+
+func small_panel(r: Rect2) -> void:
+	draw_rect(r,Color(0.045,0.068,0.087,0.91))
+	draw_rect(r,Color("#927d59"),false,1)
+	draw_rect(r.grow(-3),Color("#38474a"),false,1)
+	hud_areas.append(r)
+
+func portrait(name_text: String,r: Rect2) -> void:
+	draw_rect(r,Color("#1b2932"))
+	draw_rect(r,Color("#997f54"),false,1)
+	var idx = ACTOR_NAMES.find(name_text)
+	if idx<0:
+		idx = 0
+	draw_texture_rect_region(ACTOR_ATLAS,r.grow(-3),Rect2(8,idx*4*48,24,26))
+
+func icon_at(name_text: String,r: Rect2) -> void:
+	var idx = ICON_NAMES.find(name_text)
+	if idx>=0:
+		draw_texture_rect_region(ICON_ATLAS,r,Rect2(idx*32,0,32,32))
+
+func action_tile(r: Rect2,label: String,key: String,icon_name: String,action: String,cd: float=0.0,total: float=1.0,usable: bool=true) -> void:
+	draw_rect(r,Color("#171e24"))
+	draw_rect(r.grow(-3),Color("#2d3e42"))
+	draw_rect(r,Color("#a78c5d"),false,2)
+	var s = minf(33,r.size.y-24)
+	icon_at(icon_name,Rect2(r.position.x+(r.size.x-s)/2,r.position.y+6,s,s))
+	if cd>0:
+		var cover = r.grow(-4)
+		cover.size.y *= clampf(cd/maxf(total,0.1),0,1)
+		draw_rect(cover,Color(0.02,0.03,0.04,0.78))
+		centered(r.get_center()+Vector2(0,5),"%.1f" % cd,17,Color.WHITE)
+	elif not usable:
+		draw_rect(r.grow(-3),Color(0.03,0.04,0.07,0.56))
+	text_at(r.position+Vector2(5,12),key,10,GOLD)
+	var size = 11
+	while size>8 and ThemeDB.fallback_font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x>r.size.x-6:
+		size -= 1
+	centered(Vector2(r.get_center().x,r.end.y-7),label,size,GOLD)
+	buttons.append([r,action])
+
+func draw_minimap() -> void:
+	var r = Rect2(775,12,173,120)
+	small_panel(r)
+	text_at(Vector2(787,29),"REGION MAP",11,GOLD)
+	var inner = Rect2(785,35,153,87)
+	if minimap!=null:
+		draw_texture_rect(minimap,inner,false)
+	var area = Vector2(minimap_size)*CELL
+	if area.x<=0 or area.y<=0:
+		return
+	for p in zone.portals:
+		var dot = inner.position+(pos(p[0],p[1])/area)*inner.size
+		draw_rect(Rect2(dot-Vector2(2,2),Vector2(5,5)),GOLD)
+	for n in npcs:
+		var dot = inner.position+(n.p/area)*inner.size
+		draw_rect(Rect2(dot-Vector2(1,1),Vector2(3,3)),Color("#b9c8e1"))
+	for a in foes:
+		if a.hp>0 and a.p.distance_to(hero)<240:
+			var dot = inner.position+(a.p/area)*inner.size
+			draw_rect(Rect2(dot-Vector2(1,1),Vector2(3,3)),Color.SALMON)
+	var player_dot = inner.position+(hero/area)*inner.size
+	draw_circle(player_dot,3,Color("#bce6a4"))
+	draw_arc(player_dot,5,0,TAU,12,Color.WHITE,1)
+
+func draw_party() -> void:
+	small_panel(Rect2(12,12,230,96))
+	portrait(cls().name,Rect2(20,20,54,54))
+	text_at(Vector2(84,29),"%s  •  LV %d" % [cls().name,state.level],14,GOLD)
+	bar(Vector2(84,39),145,13,state.hp,max_hp(),Color("#b75351"))
+	centered(Vector2(156,49),"%d / %d" % [state.hp,max_hp()],10)
+	bar(Vector2(84,59),145,11,state.mp,max_mp(),Color("#4f92bd"))
+	centered(Vector2(156,68),"%d / %d" % [state.mp,max_mp()],10)
+	text_at(Vector2(21,90),"XP",10,GOLD)
+	bar(Vector2(44,81),185,8,state.xp,70+(state.level-1)*50,Color("#c6a05a"))
+	text_at(Vector2(20,103),"Gold %d" % state.gold,10,GOLD)
+	for i in range(allies.size()):
+		var a = allies[i]
+		var y = 116+i*44
+		small_panel(Rect2(12,y,154,40))
+		portrait(a.name,Rect2(16,y+4,32,32))
+		text_at(Vector2(55,y+15),a.name,12,GOLD)
+		bar(Vector2(55,y+22),102,8,a.hp,a.max,Color("#6dba85"))
+
+func draw_hud() -> void:
+	draw_party()
+	draw_minimap()
+	small_panel(Rect2(325,12,310,36))
+	centered(Vector2(480,36),zone.name,20,GOLD)
+	var quest = data.quests[int(state.quest)]
+	small_panel(Rect2(705,141,243,78))
+	text_at(Vector2(717,160),"CURRENT OBJECTIVE",10,GOLD)
+	var line = ""
+	var y = 179
+	for word in quest.split(" "):
+		if (line+word).length()>30:
+			text_at(Vector2(717,y),line,12)
+			line = ""
+			y += 16
+		line += word+" "
+	text_at(Vector2(717,y),line,12)
+	if state.quest==1:
+		text_at(Vector2(717,210),"%d / 5" % state.kills,11,GOLD)
+	# Selection panel and compact target health.
+	if target>=0 and target<foes.size() and foes[target].hp>0:
+		var foe = foes[target]
+		small_panel(Rect2(341,56,278,42))
+		centered(Vector2(480,72),data.enemies[foe.kind].name,13,Color.WHEAT)
+		bar(Vector2(354,80),252,9,foe.hp,foe.max,Color("#cc625f"))
+	# Thumb-friendly directional controls and quick-access menus.
+	var keys = [[Vector2(58,459),"▲","move:2"],[Vector2(10,507),"◀","move:0"],[Vector2(106,507),"▶","move:1"],[Vector2(58,555),"▼","move:3"]]
+	for k in keys:
+		var r = Rect2(k[0],Vector2(46,42))
+		draw_rect(r,Color(0.055,0.09,0.12,0.75))
+		draw_rect(r,Color("#8c7958"),false,1)
+		centered(r.get_center()+Vector2(0,7),k[1],21,GOLD)
+		buttons.append([r,k[2]])
+	small_panel(Rect2(180,540,245,52))
+	button(186,546,76,38,"Bag [I]","inventory")
+	button(267,546,76,38,"Skills","skills")
+	button(348,546,71,38,"Quest","journal")
+	action_tile(Rect2(438,531,52,61),"HP %d" % state.potions,"Q","hp","heal")
+	action_tile(Rect2(495,531,52,61),"MP %d" % state.mana,"R","mp","mana")
+	for i in range(3):
+		var sk = cls().skills[i]
+		action_tile(Rect2(554+i*76,523,71,69),sk[0],str(i+1),sk[3],"skill:"+str(i),cooldown[i],sk[2],state.mp>=sk[1])
+	action_tile(Rect2(790,510,77,82),"ATTACK","SPACE","attack","attack",attack_cd,0.5)
+	action_tile(Rect2(873,510,75,82),"INTERACT","E","interact","interact")
+	button(787,459,80,42,["Assist","Aggro","Follow"][stance],"stance")
+	button(872,459,76,42,"Pause","pause")
+	if notice_time>0:
+		small_panel(Rect2(285,455,390,30))
+		centered(Vector2(480,476),notice,13,GOLD)
+
+func draw_title() -> void:
+	box(0,0,W,H,Color(0.02,0.035,0.055,0.35))
+	if mode=="title":
+		panel_frame(Rect2(45,48,443,504))
+		text_at(Vector2(72,84),"CHAPTER I  /  THE HOLLOW OATH",12,GOLD)
+		text_at(Vector2(68,151),"ASHBOUND",54,GOLD)
+		box(73,171,364,1,Color("#ad935d"))
+		text_at(Vector2(73,211),"The last light of Briarwatch",20,Color.WHEAT)
+		text_at(Vector2(73,244),"An oath broken. A frontier in darkness.",15,Color("#aebec4"))
+		button(73,300,340,52,"Begin a new adventure","new")
+		if FileAccess.file_exists(SAVE):
+			button(73,366,340,52,"Continue adventure","continue")
+		text_at(Vector2(73,471),"REAL-TIME PARTY RPG",12,GOLD)
+		text_at(Vector2(73,495),"Godot 4  •  v0.5.0  /  HD-2D",13,Color("#9eaeb7"))
+		small_panel(Rect2(710,522,236,60))
+		centered(Vector2(828,547),"BRIARWATCH",17,GOLD)
+		centered(Vector2(828,566),"The frontier at dusk",12)
+	else:
+		box(0,0,W,H,Color(0.025,0.045,0.06,0.52))
+		centered(Vector2(480,49),"Choose your calling",31,GOLD)
+		centered(Vector2(480,76),"Six combat roles. One oath.",14)
+		for i in range(6):
+			var d = data.classes[i]
+			var x = 37+(i%3)*300
+			var y = 105+int(i/3)*206
+			var r = Rect2(x,y,286,192)
+			panel_frame(r)
+			text_at(Vector2(x+16,y+26),"%02d  %s" % [i+1,d.name],19,Color(d.color))
+			sprite(Vector2(x+45,y+122),d.name,true)
+			text_at(Vector2(x+82,y+55),"HP %d    MP %d" % [d.hp,d.mp],13)
+			text_at(Vector2(x+82,y+76),"ATK %d   DEF %d" % [d.atk,d["def"]],13)
+			for j in range(3):
+				text_at(Vector2(x+82,y+97+j*17),d.skills[j][0],12,GOLD)
+			button(x+15,y+144,256,35,"Choose "+d.name,"class:"+str(i))
+		button(37,530,170,43,"Back","title")
+
 func _draw() -> void:
 	buttons.clear()
+	hud_areas.clear()
 	if mode in ["title","class"]:
-		box(0,0,W,H,INK)
-		for i in range(15):
-			var px = 480+i*39
-			var py = 410+(i%3)*39
-			prop(Vector2(px,py),"tree_gold" if i%4==0 else "tree")
-		panel_frame(Rect2(40,42,880,515))
-		text_at(Vector2(65,95),"ASHBOUND",58,GOLD)
-		text_at(Vector2(69,135),"THE HOLLOW OATH   /   GODOT PLAYTEST",20,Color("#aabfc9"))
-		if mode=="title":
-			text_at(Vector2(69,208),"The last light burns at Briarwatch.",22)
-			text_at(Vector2(69,240),"Beyond its walls, the forest remembers a broken oath.",18)
-			button(70,300,260,52,"NEW ADVENTURE","new")
-			if FileAccess.file_exists(SAVE):
-				button(70,370,260,52,"CONTINUE","continue")
-			for i in range(3):
-				sprite(Vector2(635+i*70,320),data.classes[i].name,true)
-			text_at(Vector2(69,555),"v0.4.0  •  The illustrated frontier",14,GOLD)
-		else:
-			for i in range(6):
-				var d = data.classes[i]
-				var x = 70+(i%3)*275
-				var y = 175+int(i/3)*150
-				button(x,y,250,125,d.name+"   HP "+str(d.hp),"class:"+str(i))
-				sprite(Vector2(x+30,y+105),d.name)
-				text_at(Vector2(x+65,y+94),"MP "+str(d.mp)+"   ATK "+str(d.atk),14)
-			button(70,505,150,42,"BACK","title")
+		draw_title()
 		return
 	if state.is_empty():
 		return
-	# Depth-sort large scenery together with actors so walking behind roofs works.
-	for item in decor:
-		var p = item[0]-cam
-		if p.x < -100 or p.x > W+100 or p.y < -100 or p.y > 560:
-			continue
-		if item[1] in ["grass","bones","flowers"]:
-			prop(p,item[1])
+	# All world surfaces and actors come from the 3D SubViewport. Draw only
+	# screen-space markers, combat telegraphs, labels, and UI here.
 	for p in zone.portals:
-		var v = pos(p[0],p[1])-cam
-		draw_arc(v,15,0,TAU,20,GOLD,2)
-		text_at(v+Vector2(-55,-24),data.regions[p[2]].name,12,GOLD)
-	var drawables: Array = []
-	for a in foes:
-		if a.hp>0:
-			if a.warn>0:
-				draw_circle(a.p-cam,112,Color(1,0.2,0.2,0.22))
-				draw_arc(a.p-cam,112,0,TAU,40,Color.SALMON,3)
-			drawables.append([a.p,a.kind,data.enemies[a.kind].name,a.hp,a.max,a.kind=="boss",a.id,false])
-	for a in allies:
-		if a.hp>0:
-			drawables.append([a.p,a.name,a.name,a.hp,a.max,false,a.name,false])
+		var v = screen_point(pos(p[0],p[1]))
+		draw_arc(v,15,0,TAU,24,GOLD,2)
+		centered(v+Vector2(0,-20),data.regions[p[2]].name+(" (sealed)" if state.quest<p[5] else ""),12,GOLD)
+	var hp = screen_point(hero)
+	draw_arc(hp,15,0,TAU,24,Color("#9ed3a0"),2)
+	if walking:
+		var gp = screen_point(goal)
+		draw_arc(gp,7,0,TAU,16,Color(0.9,0.8,0.5,0.75),1)
+	for i in range(foes.size()):
+		var a = foes[i]
+		if a.hp<=0:
+			continue
+		var p = screen_point(a.p)
+		if p.x<0 or p.x>W or p.y<0 or p.y>H:
+			continue
+		if a.warn>0:
+			var pts = PackedVector2Array()
+			for j in range(49):
+				var angle = j*TAU/48.0
+				pts.append(p+Vector2(cos(angle)*112,sin(angle)*112*World3DView.SLOPE))
+			draw_polyline(pts,Color.SALMON,3,true)
+		if target==i:
+			draw_arc(p,19,0,TAU,28,GOLD,2)
+		var y = -76 if a.kind=="boss" else -53
+		if a.p.distance_to(hero)<250 or target==i:
+			centered(p+Vector2(0,y),data.enemies[a.kind].name,12,Color.WHEAT)
+			bar(p+Vector2(-22,y+5),44,4,a.hp,a.max,Color("#c96361"))
 	for n in npcs:
-		drawables.append([n.p,n.name if n.role!="shrine" else "shrine",n.name,1,1,false,n.name,false])
-	drawables.append([hero,cls().name,"",state.hp,max_hp(),false,"hero",false])
-	for item in decor:
-		if not item[1] in ["grass","bones","flowers"]:
-			drawables.append([item[0],item[1],"",0,1,false,"",true])
-	drawables.sort_custom(func(a,b): return a[0].y<b[0].y)
-	draw_arc(hero-cam,16,0,TAU,24,Color.SPRING_GREEN,2)
-	for a in drawables:
-		var p = a[0]-cam
-		if p.x < -100 or p.x > W+100 or p.y < -100 or p.y > 560:
-			continue
-		if a[7]:
-			prop(p,a[1])
-			continue
-		sprite(p,a[1],a[5],a[6])
-		if a[2]!="":
-			var off = 66 if a[5] else 48
-			text_at(p+Vector2(-36,-off-8),a[2],12,GOLD)
-			bar(p+Vector2(-20,-off),40,4,a[3],a[4],Color("#cc6d65"))
-	if state.region==2:
-		box(0,64,W,416,Color(0.04,0.02,0.12,0.13))
-		for item in decor:
-			if item[1]=="torch":
-				torch_glow(item[0]-cam)
+		var p = screen_point(n.p)
+		centered(p+Vector2(0,-55),n.name,12,GOLD)
+		if n.p.distance_to(hero)<95:
+			centered(p+Vector2(0,21),"[E] Interact",11,Color.WHEAT)
+	for a in allies:
+		centered(screen_point(a.p)+Vector2(0,-53),a.name,11,Color("#afe1b3"))
 	for f in effects:
-		var p = f[0]-cam
+		var p = screen_point(f[0])
 		var r = f[1]*(1.0-f[2]*1.2)
 		draw_arc(p,r,elapsed*4,elapsed*4+TAU*0.8,32,f[3],3)
 		draw_arc(p,r*0.78,0,TAU,32,Color(f[3],0.38),1)
@@ -813,41 +1051,17 @@ func _draw() -> void:
 			var q = p+Vector2.from_angle(i*TAU/8+elapsed*2)*r
 			box(q.x-1,q.y-1,3,3,f[3])
 	for d in damage_texts:
-		var p = d[0]-cam-Vector2(10,45+(0.8-d[2])*45)
-		text_at(p+Vector2(1,1),d[1],17,Color.BLACK)
-		text_at(p,d[1],17,d[3])
-	panel_frame(Rect2(0,0,W,64))
-	text_at(Vector2(14,24),zone.name,20,GOLD)
-	text_at(Vector2(14,48),data.quests[int(state.quest)],15)
-	if state.quest==1:
-		text_at(Vector2(785,48),"%d / 5" % state.kills,16,GOLD)
-	panel_frame(Rect2(0,480,W,120))
-	draw_texture_rect_region(ACTOR_ATLAS,Rect2(12,491,46,55),Rect2(0,ACTOR_NAMES.find(cls().name)*4*48,40,48))
-	text_at(Vector2(65,501),"%s LV %d • %d gold" % [cls().name,state.level,state.gold],15,GOLD)
-	bar(Vector2(65,510),157,12,state.hp,max_hp(),Color("#b75351"))
-	bar(Vector2(65,528),157,12,state.mp,max_mp(),Color("#4f92bd"))
-	text_at(Vector2(12,557),"HP %d/%d   MP %d/%d" % [state.hp,max_hp(),state.mp,max_mp()],12)
-	text_at(Vector2(12,582),"Party: "+", ".join(state.party),12,GOLD)
-	button(234,492,110,42,"Attack [Space]","attack")
-	for i in range(3):
-		var s = cls().skills[i]
-		var label = s[0] if cooldown[i]<=0 else "%.1fs" % cooldown[i]
-		button(350+i*123,492,117,42,label,"skill:"+str(i))
-	button(722,492,110,42,"HP x%d [Q]" % state.potions,"heal")
-	button(838,492,110,42,"MP x%d [R]" % state.mana,"mana")
-	button(234,542,110,42,"Interact [E]","interact")
-	button(350,542,117,42,"Inventory [I]","inventory")
-	button(473,542,117,42,"Skills [K]","skills")
-	button(596,542,117,42,["Assist","Aggressive","Follow"][stance],"stance")
-	button(722,542,110,42,"Pause","pause")
-	if notice_time>0:
-		box(245,442,470,32,INK)
-		text_at(Vector2(255,464),notice,15,GOLD)
+		var p = screen_point(d[0])-Vector2(0,45+(0.8-d[2])*45)
+		centered(p+Vector2(1,1),d[1],17,Color.BLACK)
+		centered(p,d[1],17,d[3])
+	draw_hud()
 	if mode!="play":
 		draw_overlay()
 
 func draw_overlay() -> void:
 	buttons.clear()
+	hud_areas.clear()
+	pad_dir = Vector2.ZERO
 	box(0,0,W,H,Color(0.02,0.04,0.07,0.82))
 	panel_frame(Rect2(150,70,660,460))
 	text_at(Vector2(175,109),mode.capitalize(),28,GOLD)
@@ -875,6 +1089,11 @@ func draw_overlay() -> void:
 			text_at(Vector2(175,143),"Available points: "+str(state.points),18)
 			for i in range(3):
 				button(175,160+i*65,610,52,"%s   Rank %d/5 — upgrade" % [cls().skills[i][0],state.ranks[i]],"rank:"+str(i))
+		"journal":
+			text_at(Vector2(175,150),"CHAPTER I — The Hollow Oath",18,GOLD)
+			for i in range(int(state.quest)+1):
+				var label = ("DONE  " if i<state.quest else "NOW   ")+data.quests[i]
+				text_at(Vector2(175,190+i*45),label,14,Color("#a5c9a4") if i<state.quest else Color.WHEAT)
 		"shop":
 			text_at(Vector2(175,150),"Orrin's provisions   •   Gold: %d" % state.gold,18)
 			button(175,180,400,52,"Buy health potion — 12 gold","buy")
