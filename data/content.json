@@ -1,0 +1,476 @@
+{
+  "classes": [
+    {
+      "name": "Vanguard",
+      "hp": 155,
+      "mp": 80,
+      "atk": 19,
+      "def": 6,
+      "reach": 58,
+      "speed": 145,
+      "color": "#cfb287",
+      "skills": [
+        [
+          "Cleave",
+          14,
+          2.5,
+          "area"
+        ],
+        [
+          "Iron Guard",
+          16,
+          8,
+          "guard"
+        ],
+        [
+          "War Cry",
+          22,
+          6,
+          "burst"
+        ]
+      ]
+    },
+    {
+      "name": "Nightblade",
+      "hp": 112,
+      "mp": 105,
+      "atk": 23,
+      "def": 3,
+      "reach": 58,
+      "speed": 185,
+      "color": "#b69bd8",
+      "skills": [
+        [
+          "Twin Fang",
+          12,
+          2,
+          "burst"
+        ],
+        [
+          "Shadow Step",
+          18,
+          5,
+          "dash"
+        ],
+        [
+          "Blade Storm",
+          24,
+          6,
+          "area"
+        ]
+      ]
+    },
+    {
+      "name": "Arcanist",
+      "hp": 96,
+      "mp": 145,
+      "atk": 20,
+      "def": 2,
+      "reach": 185,
+      "speed": 155,
+      "color": "#7ed8e3",
+      "skills": [
+        [
+          "Ember Lance",
+          13,
+          2,
+          "burst"
+        ],
+        [
+          "Frost Ring",
+          20,
+          5,
+          "area"
+        ],
+        [
+          "Aether Ward",
+          22,
+          8,
+          "guard"
+        ]
+      ]
+    },
+    {
+      "name": "Warden",
+      "hp": 125,
+      "mp": 120,
+      "atk": 17,
+      "def": 4,
+      "reach": 155,
+      "speed": 160,
+      "color": "#a8d58b",
+      "skills": [
+        [
+          "Thorn Shot",
+          12,
+          2,
+          "burst"
+        ],
+        [
+          "Renewal",
+          20,
+          7,
+          "heal"
+        ],
+        [
+          "Wild Volley",
+          24,
+          6,
+          "area"
+        ]
+      ]
+    },
+    {
+      "name": "Templar",
+      "hp": 140,
+      "mp": 110,
+      "atk": 17,
+      "def": 5,
+      "reach": 60,
+      "speed": 145,
+      "color": "#e8d49a",
+      "skills": [
+        [
+          "Smite",
+          13,
+          2,
+          "burst"
+        ],
+        [
+          "Radiance",
+          20,
+          7,
+          "heal"
+        ],
+        [
+          "Sanctuary",
+          24,
+          8,
+          "guard"
+        ]
+      ]
+    },
+    {
+      "name": "Hexbinder",
+      "hp": 102,
+      "mp": 150,
+      "atk": 21,
+      "def": 2,
+      "reach": 175,
+      "speed": 150,
+      "color": "#c58ad8",
+      "skills": [
+        [
+          "Soul Rend",
+          13,
+          2,
+          "burst"
+        ],
+        [
+          "Grave Pulse",
+          20,
+          5,
+          "area"
+        ],
+        [
+          "Siphon",
+          22,
+          7,
+          "heal"
+        ]
+      ]
+    }
+  ],
+  "items": {
+    "Travel blade": {
+      "attack": 0,
+      "defense": 0,
+      "hp": 0,
+      "slot": "weapon"
+    },
+    "Travel coat": {
+      "attack": 0,
+      "defense": 0,
+      "hp": 0,
+      "slot": "armor"
+    },
+    "Embersteel blade": {
+      "attack": 8,
+      "defense": 0,
+      "hp": 0,
+      "slot": "weapon"
+    },
+    "Moonweave armor": {
+      "attack": 0,
+      "defense": 5,
+      "hp": 20,
+      "slot": "armor"
+    },
+    "Warden blade": {
+      "attack": 14,
+      "defense": 0,
+      "hp": 0,
+      "slot": "weapon"
+    },
+    "Ashen sigil": {
+      "attack": 4,
+      "defense": 2,
+      "hp": 15,
+      "slot": "charm"
+    }
+  },
+  "enemies": {
+    "wolf": {
+      "name": "Ash wolf",
+      "hp": 45,
+      "atk": 10,
+      "speed": 95,
+      "xp": 24,
+      "gold": 7,
+      "reach": 35,
+      "color": "#a3a6a2"
+    },
+    "bandit": {
+      "name": "Hollow bandit",
+      "hp": 65,
+      "atk": 13,
+      "speed": 75,
+      "xp": 33,
+      "gold": 11,
+      "reach": 42,
+      "color": "#a46c57"
+    },
+    "wraith": {
+      "name": "Crypt wraith",
+      "hp": 85,
+      "atk": 15,
+      "speed": 80,
+      "xp": 42,
+      "gold": 15,
+      "reach": 70,
+      "color": "#92abc8"
+    },
+    "sentinel": {
+      "name": "Bone sentinel",
+      "hp": 105,
+      "atk": 17,
+      "speed": 60,
+      "xp": 48,
+      "gold": 18,
+      "reach": 40,
+      "color": "#c9c2a9"
+    },
+    "boss": {
+      "name": "Hollow Warden",
+      "hp": 410,
+      "atk": 25,
+      "speed": 48,
+      "xp": 170,
+      "gold": 100,
+      "reach": 55,
+      "color": "#bd789c"
+    }
+  },
+  "regions": [
+    {
+      "name": "Briarwatch",
+      "size": [
+        36,
+        23
+      ],
+      "spawn": [
+        10,
+        11
+      ],
+      "npcs": [
+        [
+          "Mira",
+          "quest",
+          13,
+          10
+        ],
+        [
+          "Kael",
+          "recruit",
+          17,
+          13
+        ],
+        [
+          "Lysa",
+          "recruit",
+          9,
+          15
+        ],
+        [
+          "Orrin",
+          "shop",
+          19,
+          8
+        ]
+      ],
+      "enemies": [],
+      "portals": [
+        [
+          33,
+          11,
+          1,
+          3,
+          11,
+          0
+        ]
+      ]
+    },
+    {
+      "name": "Mourningwood",
+      "size": [
+        44,
+        25
+      ],
+      "spawn": [
+        3,
+        11
+      ],
+      "npcs": [
+        [
+          "Roadside shrine",
+          "shrine",
+          20,
+          11
+        ]
+      ],
+      "enemies": [
+        [
+          "wolf",
+          9,
+          8
+        ],
+        [
+          "wolf",
+          12,
+          14
+        ],
+        [
+          "wolf",
+          17,
+          11
+        ],
+        [
+          "wolf",
+          21,
+          17
+        ],
+        [
+          "bandit",
+          25,
+          7
+        ],
+        [
+          "bandit",
+          29,
+          13
+        ],
+        [
+          "bandit",
+          33,
+          17
+        ],
+        [
+          "wolf",
+          36,
+          11
+        ],
+        [
+          "bandit",
+          38,
+          7
+        ]
+      ],
+      "portals": [
+        [
+          2,
+          11,
+          0,
+          31,
+          11,
+          0
+        ],
+        [
+          41,
+          11,
+          2,
+          4,
+          11,
+          2
+        ]
+      ]
+    },
+    {
+      "name": "The Hollow Crypt",
+      "size": [
+        36,
+        23
+      ],
+      "spawn": [
+        4,
+        11
+      ],
+      "npcs": [
+        [
+          "Forgotten altar",
+          "shrine",
+          15,
+          11
+        ]
+      ],
+      "enemies": [
+        [
+          "wraith",
+          9,
+          6
+        ],
+        [
+          "sentinel",
+          11,
+          15
+        ],
+        [
+          "wraith",
+          16,
+          6
+        ],
+        [
+          "sentinel",
+          19,
+          16
+        ],
+        [
+          "wraith",
+          23,
+          10
+        ],
+        [
+          "boss",
+          30,
+          11
+        ]
+      ],
+      "portals": [
+        [
+          2,
+          11,
+          1,
+          39,
+          11,
+          0
+        ]
+      ]
+    }
+  ],
+  "quests": [
+    "Speak to Mira in Briarwatch.",
+    "Defeat five forest creatures; return to Mira.",
+    "Enter the crypt and defeat the Hollow Warden.",
+    "Return to Mira with the Ashen Sigil.",
+    "Chapter complete — Briarwatch is safe."
+  ]
+}
